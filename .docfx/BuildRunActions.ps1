@@ -40,6 +40,7 @@ function Assert-CsrunTestOutput([string] $Output) {
 
 function Normalize([string] $Text) { $Text.Replace("`r`n", "`n").TrimEnd("`n", "`r") }
 function Quote-Literal([string] $Value) { "'" + $Value.Replace("'", "''") + "'" }
+function Test-NetFrameworkTfm([string] $Framework) { return (-not [string]::IsNullOrWhiteSpace($Framework) -and $Framework -match '^net4\d+$') }
 
 function Sort-ManifestValue($Value) {
     if ($Value -is [System.Collections.IDictionary]) {
@@ -56,8 +57,9 @@ function Sort-ManifestValue($Value) {
 function New-StandalonePair {
     param(
         [Parameter(Mandatory)][hashtable] $Manifest,
-        [Parameter(Mandatory)][string] $Image
+        [string] $Image = 'codebeltnet/csrun:10'
     )
+    if ([string]::IsNullOrWhiteSpace($Image)) { $Image = 'codebeltnet/csrun:10' }
     $ordered = Sort-ManifestValue $Manifest
     $manifestJson = ConvertTo-Json -InputObject $ordered -Depth 100
     $verifyTests = $ordered.mode -eq 'test'
@@ -150,7 +152,7 @@ function New-RepositoryPair {
     )
     if ($Repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $Commit -notmatch '^[a-fA-F0-9]{40}$' -or
         $Project -notmatch '^[A-Za-z0-9_./-]+\.csproj$' -or $Project.Split('/') -contains '..' -or $Project.StartsWith('/') -or
-        $Test -notmatch '^[A-Za-z0-9_.+]+$' -or $Framework -notmatch '^net\d+\.\d+$' -or
+        $Test -notmatch '^[A-Za-z0-9_.+]+$' -or $Framework -notmatch '^(?:net\d+\.\d+|net4\d+)$' -or
         $Image -notmatch '^mcr\.microsoft\.com/dotnet/sdk:[A-Za-z0-9_.-]+$') {
         throw 'Expected a pinned GitHub repository, relative project, exact xUnit method, TFM and official SDK image.'
     }
@@ -205,7 +207,7 @@ function New-RepositoryPair {
     $native = (@'
 Push-Location "$work/repo"
         try {
-            dotnet run --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory "$work/results" 2>&1 | Tee-Object -FilePath "$work/run.log"
+            dotnet run --disable-build-servers --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory "$work/results" 2>&1 | Tee-Object -FilePath "$work/run.log"
         }
         finally { Pop-Location }
 '@).Replace('__FRAMEWORK__', $Framework)
@@ -220,7 +222,7 @@ $dockerUser = @()
             $dockerUser = @('--user', "${hostUid}:${hostGid}")
         }
         # Let Docker's init reap orphaned build processes and keep build servers disposable.
-        docker run --rm --init @dockerUser --env HOME=/tmp --env DOTNET_CLI_HOME=/tmp --env MSBUILDDISABLENODEREUSE=1 --mount "type=bind,source=$work,target=/work" --workdir /work/repo __IMAGE__ dotnet run --disable-build-servers --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory /work/results 2>&1 | Tee-Object -FilePath "$work/run.log"
+        docker run --rm --init @dockerUser --env HOME=/tmp --env DOTNET_CLI_HOME=/tmp --env DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false --env MSBUILDDISABLENODEREUSE=1 --mount "type=bind,source=$work,target=/work" --workdir /work/repo __IMAGE__ dotnet run --disable-build-servers --project $project --framework __FRAMEWORK__ -p:SkipSignAssembly=true -- --filter-method $test --report-xunit-xml --report-xunit-xml-filename result.xml --results-directory /work/results 2>&1 | Tee-Object -FilePath "$work/run.log"
 '@).Replace('__FRAMEWORK__', $Framework).Replace('__IMAGE__', $Image)
     $template = $template.Replace('__COMMIT__', $Commit).Replace('__REPOSITORY__', $Repository).Replace('__ARCHIVE__', $Repository.Split('/')[1]).Replace('__PROJECT__', $Project).Replace('__TEST__', $Test)
     return @{
@@ -243,10 +245,11 @@ function New-HostPair {
         [int] $StartupDelayMs = 1000,
         [string] $Image = 'codebeltnet/csrun:10'
     )
-    if ($Framework -notmatch '^net\d+\.\d+$') { throw "Invalid host framework: $Framework" }
+    if ($Framework -notmatch '^(?:net\d+\.\d+|net4\d+)$') { throw "Invalid host framework: $Framework" }
     if ($Sdk -notmatch '^[A-Za-z0-9_.]+$') { throw "Invalid host SDK: $Sdk" }
     if ($ProbeMethod -notmatch '^(GET|HEAD|POST|PUT|DELETE|OPTIONS|PATCH)$') { throw "Invalid host probeMethod: $ProbeMethod" }
     if ($TimeoutSeconds -lt 3 -or $TimeoutSeconds -gt 300) { throw "Host timeoutSeconds must be between 3 and 300." }
+    $isNetFramework = Test-NetFrameworkTfm $Framework
     $cleanDependsOn = @($DependsOn | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
     foreach ($pin in $cleanDependsOn) {
         if ($pin -notmatch '^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$') { throw "Invalid host dependsOn pin: $pin" }
@@ -255,8 +258,12 @@ function New-HostPair {
         $parts = $_ -split '@', 2
         "    <PackageReference Include=""$($parts[0])"" Version=""$($parts[1])"" />"
     })
+    if ($isNetFramework -and -not ($cleanDependsOn | Where-Object { $_ -like 'Microsoft.NETFramework.ReferenceAssemblies@*' })) {
+        $pkgLines += '    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="[1.0.3]" PrivateAssets="All" />'
+    }
     $itemGroup = if ($pkgLines.Count) { "`n  <ItemGroup>`n" + ($pkgLines -join "`n") + "`n  </ItemGroup>" } else { '' }
-    $csproj = "<Project Sdk=""$Sdk"">`n  <PropertyGroup>`n    <OutputType>Exe</OutputType>`n    <TargetFramework>$Framework</TargetFramework>`n    <ImplicitUsings>enable</ImplicitUsings>`n    <Nullable>enable</Nullable>`n  </PropertyGroup>$itemGroup`n</Project>`n"
+    $langVersionLine = if ($isNetFramework) { "`n    <LangVersion>latest</LangVersion>" } else { '' }
+    $csproj = "<Project Sdk=""$Sdk"">`n  <PropertyGroup>`n    <OutputType>Exe</OutputType>`n    <TargetFramework>$Framework</TargetFramework>`n    <ImplicitUsings>enable</ImplicitUsings>`n    <Nullable>enable</Nullable>$langVersionLine`n  </PropertyGroup>$itemGroup`n</Project>`n"
     $payloadJson = ([ordered]@{
         csproj = $csproj
         source = $Source.Replace("`r`n", "`n").TrimEnd("`r", "`n") + "`n"
@@ -281,7 +288,7 @@ try {
     [IO.File]::WriteAllText($csprojPath, $payload.csproj, $utf8NoBom)
     [IO.File]::WriteAllText((Join-Path $work 'Program.cs'), $payload.source, $utf8NoBom)
     $buildStartInfo = [Diagnostics.ProcessStartInfo]::new('dotnet')
-    foreach ($a in @('build', $csprojPath, '-c', 'Release', '--nologo', '-v', 'quiet')) { $buildStartInfo.ArgumentList.Add($a) }
+    foreach ($a in @('build', $csprojPath, '-c', 'Release', '--nologo', '-v', 'quiet', '--disable-build-servers')) { $buildStartInfo.ArgumentList.Add($a) }
     $buildStartInfo.WorkingDirectory = $work
     $buildStartInfo.RedirectStandardOutput = $true
     $buildStartInfo.RedirectStandardError = $true
@@ -376,10 +383,11 @@ try {
         $delayRemainingMs = [int][Math]::Floor(($deadline - [DateTimeOffset]::UtcNow).TotalMilliseconds)
         $sleepMs = [Math]::Min($requiredDelayMs, [Math]::Max($delayRemainingMs, 0))
         if ($sleepMs -gt 0) { $null = $hostProcess.WaitForExit($sleepMs) }
-        if ($hostProcess.HasExited -and $hostProcess.ExitCode -ne 0) {
+        # A blocking host that exits at all, even with code 0, did not run for the observation window.
+        if ($hostProcess.HasExited) {
             $stdOut = $stdoutTask.GetAwaiter().GetResult()
             $errOut = $stderrTask.GetAwaiter().GetResult()
-            throw "Host exited with code $($hostProcess.ExitCode). $stdOut $errOut"
+            throw "Host exited with code $($hostProcess.ExitCode) before the ${requiredDelayMs}ms startup observation ended. $stdOut $errOut"
         }
         if ($delayRemainingMs -lt $requiredDelayMs) {
             throw "Host startup observation (${requiredDelayMs}ms) timed out after $($payload.timeoutSeconds)s with only $([Math]::Max($delayRemainingMs, 0))ms remaining."
@@ -466,9 +474,18 @@ foreach ($example in $examples) {
     } else {
         throw "Unsupported run-action strategy '$($example.strategy)' for $id"
     }
+    $effectiveFramework = if ($example.strategy -ceq 'standalone' -and $example.ContainsKey('manifest') -and $example.manifest -and $example.manifest.ContainsKey('framework') -and $example.manifest.framework) {
+        [string]$example.manifest.framework
+    } elseif ($example.strategy -ceq 'host' -and $example.ContainsKey('hostHarness') -and $example.hostHarness -and $example.hostHarness.ContainsKey('framework') -and $example.hostHarness.framework) {
+        [string]$example.hostHarness.framework
+    } elseif ($example.ContainsKey('framework') -and $example.framework) {
+        [string]$example.framework
+    } else { '' }
+    $isNetFrameworkExample = Test-NetFrameworkTfm $effectiveFramework
     $dir = Join-Path $OutputRoot $id
     foreach ($transport in @($example.transports)) {
-        if ($transport -notin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
+        if ($transport -isnot [string] -or $transport -cnotin @('native', 'docker')) { throw "Unsupported transport '$transport' for $id" }
+        if ($isNetFrameworkExample -and $transport -ceq 'docker') { continue }
         $scriptText = Normalize $pair[$transport]
         $tokens = $null; $errors = $null
         $null = [Management.Automation.Language.Parser]::ParseInput($scriptText, [ref]$tokens, [ref]$errors)
