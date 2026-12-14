@@ -35,7 +35,7 @@ public static class ProducesExtensionExample
             0);
 
         var fakeBuilder = new FakeEndpointConventionBuilder();
-        EndpointConventionBuilderExtensions.Produces<OrderSummary>(fakeBuilder, StatusCodes.Status200OK, "application/json");
+        fakeBuilder.Produces<OrderSummary>(StatusCodes.Status200OK, "application/json");
         fakeBuilder.Produces(StatusCodes.Status404NotFound);
 
         foreach (var convention in fakeBuilder.Conventions)
