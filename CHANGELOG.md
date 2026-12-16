@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 For more details, please refer to `PackageReleaseNotes.txt` on a per assembly basis in the `.nuget` folder.
 
+## [1.1.1] - 2026-12-16
+
+This is a service update that focuses on package dependencies.
+
 ## [1.1.0] - 2026-11-12
 
 This is a minor release adding .NET 11 targets alongside .NET 10, updating dependencies, and refreshing test, automation, and documentation infrastructure.
