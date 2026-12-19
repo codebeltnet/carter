@@ -53,7 +53,6 @@ SOURCE_PACKAGE_MAP: Dict[str, List[str]] = {
     "swashbuckle-aspnetcore": ["Codebelt.Extensions.Swashbuckle"],
     "savvyio": ["Savvyio."],
     "shared-kernel": ["Codebelt.SharedKernel"],
-    "carter": ["Codebelt.Extensions.Carter"],
 }
 
 
@@ -177,7 +176,7 @@ def main():
     with open("Directory.Packages.props", "w", encoding="utf-8") as f:
         f.write(new_content)
 
-    return 0 if changes else 0  # Return 0 even if no changes (not an error)
+    return 0
 
 
 if __name__ == "__main__":
