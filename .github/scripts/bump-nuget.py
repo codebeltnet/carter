@@ -15,7 +15,7 @@ Behavior:
   - Cuemon.Core: 10.2.1 → 10.3.0  (triggered source, set to given version)
   - Cuemon.Extensions.IO: 10.2.1 → 10.3.0  (triggered source, set to given version)
   - Codebelt.Extensions.BenchmarkDotNet.*: 1.2.3 → <latest from NuGet>  (other Codebelt)
-  - Microsoft.Extensions.Hosting: 9.0.13 → UNCHANGED (not a Codebelt package)
+  - Microsoft.Extensions.Hosting: 10.0.13 → UNCHANGED (not a Codebelt package)
   - BenchmarkDotNet: 0.15.8 → UNCHANGED (not a Codebelt package)
 """
 
@@ -53,6 +53,7 @@ SOURCE_PACKAGE_MAP: Dict[str, List[str]] = {
     "swashbuckle-aspnetcore": ["Codebelt.Extensions.Swashbuckle"],
     "savvyio": ["Savvyio."],
     "shared-kernel": ["Codebelt.SharedKernel"],
+    "carter": ["Codebelt.Extensions.Carter"],
 }
 
 
@@ -107,11 +108,12 @@ def main():
 
     # Strip 'v' prefix if present in version
     target_version = TRIGGER_VERSION.lstrip("v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", target_version):
+        print("Error: Service updates require a stable MAJOR.MINOR.PATCH version.")
+        return 1
 
     print(f"Trigger: {TRIGGER_SOURCE} @ {target_version}")
-    print(
-        f"Triggered packages set to {target_version}; other Codebelt packages fetched from NuGet."
-    )
+    print(f"Triggered packages set to {target_version}; other Codebelt packages fetched from NuGet.")
     print()
 
     try:
@@ -130,7 +132,7 @@ def main():
 
         if is_triggered_package(pkg):
             if target_version != current:
-                changes.append(f"  {pkg}: {current} -> {target_version}")
+                changes.append(f"  {pkg}: {current} → {target_version}")
                 return m.group(0).replace(
                     f'Version="{current}"', f'Version="{target_version}"'
                 )
@@ -139,7 +141,7 @@ def main():
         if is_codebelt_package(pkg):
             latest = get_latest_nuget_version(pkg)
             if latest and latest != current:
-                changes.append(f"  {pkg}: {current} -> {latest} (latest from NuGet)")
+                changes.append(f"  {pkg}: {current} → {latest} (latest from NuGet)")
                 return m.group(0).replace(
                     f'Version="{current}"', f'Version="{latest}"'
                 )
@@ -158,9 +160,6 @@ def main():
     )
     new_content = pattern.sub(replace_version, content)
 
-    with open("Directory.Packages.props", "w", encoding="utf-8", newline="\n") as f:
-        f.write(new_content)
-
     # Show results
     if changes:
         print(f"Updated {len(changes)} package(s):")
@@ -175,7 +174,10 @@ def main():
         if len(skipped_third_party) > 5:
             print(f"  ... and {len(skipped_third_party) - 5} more")
 
-    return 0
+    with open("Directory.Packages.props", "w", encoding="utf-8") as f:
+        f.write(new_content)
+
+    return 0 if changes else 0  # Return 0 even if no changes (not an error)
 
 
 if __name__ == "__main__":
