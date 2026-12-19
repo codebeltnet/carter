@@ -4,6 +4,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 For more details, please refer to `PackageReleaseNotes.txt` on a per assembly basis in the `.nuget` folder.
 
+## [1.1.1] - 2026-12-19
+
+This is a patch release that upgrades package dependencies, moves the documentation image to the shared DocFX builder and replaces the CI pipeline with separate verification and release workflows. The public API is unchanged.
+
+### Added
+
+- Added GitHub Actions workflows `verify.yml`, `pr.yml`, `prerelease.yml`, `release.yml`, `deploy.yml` and `assurance.yml` for shared verification, pull requests, prereleases, releases, deployment and release assurance, with NuGet publication from `vX.Y.Z` tags through Trusted Publishing in the protected `nuget-org` environment,
+- Added `.github/scripts/resolve-docfx-completion.sh` and `.github/scripts/test-docfx-completion.sh` for resolving and testing DocFX completion,
+- Added `.docfx/TestDocfxImage.ps1` and `.docfx/TestRunActions.ps1` to check the documentation image, its framework views and its run actions,
+- Added the missing `.docfx/packages/index.md` page behind the NuGet link in the documentation navigation.
+
+### Changed
+
+- Updated `Codebelt.Extensions.AspNetCore.Newtonsoft.Json` and `Codebelt.Extensions.AspNetCore.Text.Yaml` from 11.0.0 to 11.0.1, and `Cuemon.Core`, `Cuemon.Extensions.AspNetCore.Text.Json`, `Cuemon.Extensions.AspNetCore.Xml` and `Cuemon.Extensions.IO` from 11.0.0 to 11.0.1,
+- Updated `Codebelt.Extensions.Xunit.App` from 13.0.0 to 13.0.1, `Codebelt.Coverlet.MTP` from 11.0.0 to 11.1.0, `Microsoft.NET.Test.Sdk` from 18.12.0 to 18.13.0, `xunit.v3` and `xunit.v3.runner.console` from 4.0.3 to 4.0.4, `xunit.runner.visualstudio` from 4.0.1 to 4.0.2, and `SonarAnalyzer.CSharp` from 10.36.0.15337 to 10.38.0.16364,
+- Changed `.docfx/BuildDocfxImage.ps1` and `.docfx/docfx.json` to build the documentation image with the shared `codebeltnet/docfx:2` builder,
+- Changed the `service-update.yml` and `trigger-downstream.yml` workflows to use kebab-case inputs with legacy key support, run service updates only from `main` and require release assurance before downstream dispatch,
+- Changed `.github/scripts/bump-nuget.py` to reject service updates that do not name a stable MAJOR.MINOR.PATCH version,
+- Changed the `scorecard.yml` workflow to pin the scorecard action to v2.6.0 and use least-privilege permissions,
+- Changed `.github/CONTRIBUTING.md` and the README badge to describe the split workflows and the release flow.
+
+### Removed
+
+- Removed `.github/workflows/ci-pipeline.yml`, replaced by the split verification and release workflows,
+- Removed `.docfx/Dockerfile.docfx` and `.docfx/nginx.conf`, replaced by the shared DocFX builder image.
+
 ## [1.1.0] - 2026-11-12
 
 This is a minor release adding .NET 11 targets alongside .NET 10, updating dependencies, and refreshing test, automation, and documentation infrastructure.
@@ -185,6 +211,7 @@ This is the initial stable release of the `Codebelt.Extensions.Carter`, `Codebel
 - `YamlResponseNegotiator` class in the Codebelt.Extensions.Carter.AspNetCore.Text.Yaml namespace that provides a YAML response negotiator for Carter, capable of serializing response models to YAML format using `YamlDotNet`,
 - `XmlResponseNegotiator` class in the Codebelt.Extensions.Carter.AspNetCore.Xml namespace that provides an XML response negotiator for Carter, capable of serializing response models to XML format using `System.Xml.XmlWriter`.
 
+[1.1.1]: https://github.com/codebeltnet/carter/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/codebeltnet/carter/compare/v1.0.9...v1.1.0
 [1.0.9]: https://github.com/codebeltnet/carter/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/codebeltnet/carter/compare/v1.0.7...v1.0.8
